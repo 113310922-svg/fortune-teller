@@ -2,8 +2,20 @@
   let ticketRecords = [];
   let allStations = [];
   let stationEnMap = {};
-  let stationRelFormosaDist = {}; // 每一站相對於美麗島(O5/R10)的精確距離 (km)，完全由 krtc-ticket.js 算出
+  let stationRelFormosaDist = {}; // 每一站相對於美麗島(O5/R10)的精確距離 (km)
   let fareTierRules = [];         // 由 krtc-ticket.js 萃取的票種對照規則
+
+  // 若 krtc-ticket.js 僅提供到 R18，為北段 R19~RK1 提供官方中英文與相對於 R18 的銜接里程
+  const NORTH_EXTENSION_FALLBACK = {
+    R19:  { en: "Nanzih Technology Industrial Park", deltaFromR18: 1.30 },
+    R20:  { en: "Houjing",                           deltaFromR18: 2.32 },
+    R21:  { en: "Metropolitan Park",                 deltaFromR18: 3.39 },
+    R22:  { en: "Cingpu",                            deltaFromR18: 5.08 },
+    R22A: { en: "Ciaotou Sugar Refinery",            deltaFromR18: 6.17 },
+    R23:  { en: "Ciaotou Station",                   deltaFromR18: 7.03 },
+    R24:  { en: "Kaohsiung Medical University Gangshan Hospital", deltaFromR18: 9.43 },
+    RK1:  { en: "Gangshan Station",                  deltaFromR18: 10.82 }
+  };
 
   // ========== 1. 容錯讀取並解析 krtc-ticket.js ==========
   function detectGlobalTicketArray() {
@@ -18,7 +30,6 @@
     return null;
   }
 
-  // 清除 JSON 物件或陣列結尾多餘逗號（例如 "En": "Hamasen", }）以確保 JSON.parse 100% 成功
   function parseRelaxedJsonArray(rawText) {
     const start = rawText.indexOf("[");
     const end = rawText.lastIndexOf("]");
@@ -45,13 +56,11 @@
     }
   }
 
-  // 從 krtc-ticket.js 萃取：1) 中英文站名 2) 各站對美麗島的精確距離 3) 票種價格級距
   function analyzeTicketSeedData(records) {
     const tierMap = new Map();
-    const originGroups = {}; // 依 OriginStationID 分組
+    const originGroups = {};
 
     records.forEach(rec => {
-      // 1) 擷取中英文站名
       if (rec.OriginStationID && rec.OriginStationName?.En) {
         stationEnMap[rec.OriginStationID] = rec.OriginStationName.En.trim();
       }
@@ -59,14 +68,12 @@
         stationEnMap[rec.DestinationStationID] = rec.DestinationStationName.En.trim();
       }
 
-      // 2) 分組儲存首站距離資料
       if (rec.OriginStationID && rec.DestinationStationID && typeof rec.TravelDistance === "number") {
         if (!originGroups[rec.OriginStationID]) originGroups[rec.OriginStationID] = {};
         originGroups[rec.OriginStationID][rec.DestinationStationID] = rec.TravelDistance;
         originGroups[rec.OriginStationID][rec.OriginStationID] = 0;
       }
 
-      // 3) 解析 Fares 票種結構
       if (Array.isArray(rec.Fares)) {
         const getP = (tType, fClass) => {
           const f = rec.Fares.find(x => x.TicketType === tType && x.FareClass === fClass);
@@ -83,14 +90,11 @@
       }
     });
 
-    // R10 與 O5 同為美麗島站，同步英文名稱
     if (stationEnMap["O5"] && !stationEnMap["R10"]) stationEnMap["R10"] = stationEnMap["O5"];
     if (stationEnMap["R10"] && !stationEnMap["O5"]) stationEnMap["O5"] = stationEnMap["R10"];
 
     fareTierRules = Array.from(tierMap.values()).sort((a, b) => a.full - b.full);
 
-    // 4) 利用首站距離資料建立「每一站相對於美麗島(R10/O5)」的精確里程座標
-    // 找出資料最完整的首站（例如 O1 或 RK1）
     let bestOrigin = null;
     let maxCount = 0;
     for (const [origId, destMap] of Object.entries(originGroups)) {
@@ -105,13 +109,11 @@
       const dMap = originGroups[bestOrigin];
       const distOriginToFormosa = dMap["O5"] ?? dMap["R10"] ?? 0;
 
-      // 計算所有已知站點相對於美麗島的距離
       for (const [stId, distFromOrigin] of Object.entries(dMap)) {
         if (stId === "O5" || stId === "R10") {
           stationRelFormosaDist["O5"] = 0;
           stationRelFormosaDist["R10"] = 0;
         } else {
-          // 判斷 stId 是否與 bestOrigin 在美麗島的同一側
           const isSameBranchAsOrigin = isStationOnOriginBranch(bestOrigin, stId);
           if (isSameBranchAsOrigin) {
             stationRelFormosaDist[stId] = Math.abs(distOriginToFormosa - distFromOrigin);
@@ -121,9 +123,19 @@
         }
       }
     }
+
+    // 補齊 krtc-ticket.js 若僅提供到 R18 時的北段 R19~RK1 站名與距離
+    const r18RelDist = stationRelFormosaDist["R18"] ?? 9.13;
+    for (const [stId, info] of Object.entries(NORTH_EXTENSION_FALLBACK)) {
+      if (!stationEnMap[stId]) {
+        stationEnMap[stId] = info.en;
+      }
+      if (typeof stationRelFormosaDist[stId] !== "number") {
+        stationRelFormosaDist[stId] = Number((r18RelDist + info.deltaFromR18).toFixed(4));
+      }
+    }
   }
 
-  // 判斷某站是否位於首站(bestOrigin)與美麗島之間的同一分支路線上
   function isStationOnOriginBranch(originId, targetId) {
     const mRedIdx = 16;   // R10
     const mOrangeIdx = 3; // O5
@@ -132,12 +144,10 @@
     const rTargIdx = KRTC_DATA.redLine.findIndex(s => s.id === targetId);
     const oTargIdx = KRTC_DATA.orangeLine.findIndex(s => s.id === targetId);
 
-    // 若首站在橘線（例如 O1, idx=0 < 3）
     if (oOrigIdx !== -1 && oTargIdx !== -1) {
       return (oOrigIdx < mOrangeIdx && oTargIdx < mOrangeIdx) ||
              (oOrigIdx > mOrangeIdx && oTargIdx > mOrangeIdx);
     }
-    // 若首站在紅線（例如 RK1, idx=0 < 16）
     if (rOrigIdx !== -1 && rTargIdx !== -1) {
       return (rOrigIdx < mRedIdx && rTargIdx < mRedIdx) ||
              (rOrigIdx > mRedIdx && rTargIdx > mRedIdx);
@@ -147,7 +157,6 @@
 
   // ========== 2. 精確距離與全票種計算 ==========
   function calculateExactDistance(sObj, eObj) {
-    // 1) 若 krtc-ticket.js 內直接存在該起訖組合，直接回傳官方 TravelDistance
     const directRec = ticketRecords.find(
       r => (r.OriginStationID === sObj.id && r.DestinationStationID === eObj.id) ||
            (r.OriginStationID === eObj.id && r.DestinationStationID === sObj.id)
@@ -156,7 +165,6 @@
       return directRec.TravelDistance;
     }
 
-    // 2) 由 krtc-ticket.js 推算出的各站對美麗島距離來計算
     const dS = stationRelFormosaDist[sObj.id];
     const dE = stationRelFormosaDist[eObj.id];
 
@@ -165,11 +173,9 @@
         const mIdx = sObj.line === "red" ? 16 : 3;
         const sSide = sObj.lineIdx - mIdx;
         const eSide = eObj.lineIdx - mIdx;
-        // 同在美麗島同一側 -> 距離相減；分處美麗島兩側 -> 距離相加
         const dist = (sSide * eSide >= 0) ? Math.abs(dS - dE) : (dS + dE);
         return Number(dist.toFixed(2));
       } else {
-        // 跨線於美麗島轉乘 -> 兩段到美麗島的距離相加
         return Number((dS + dE).toFixed(2));
       }
     }
@@ -178,7 +184,6 @@
   }
 
   function calculateAllFares(sObj, eObj, distanceKm) {
-    // 1) 若 krtc-ticket.js 直接有該組起訖紀錄，直接使用官方 Fares
     const directRec = ticketRecords.find(
       r => (r.OriginStationID === sObj.id && r.DestinationStationID === eObj.id) ||
            (r.OriginStationID === eObj.id && r.DestinationStationID === sObj.id)
@@ -197,7 +202,6 @@
       };
     }
 
-    // 2) 依高捷里程費率階梯計算全票（5km內20元，5~17km每2km+5元，17~20km 55元，20km以上60元）
     let fullFare = 20;
     if (distanceKm <= 5.0) fullFare = 20;
     else if (distanceKm <= 7.0) fullFare = 25;
@@ -209,7 +213,6 @@
     else if (distanceKm <= 20.0) fullFare = 55;
     else fullFare = 60;
 
-    // 3) 套用從 krtc-ticket.js 學到的各票種金額規則
     const matchedRule = fareTierRules.find(r => r.full === fullFare);
     if (matchedRule) {
       return {
