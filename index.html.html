@@ -9,13 +9,9 @@
 body { background-color: #f0f2f5; padding: 20px; margin: 0; }
 .card { max-width: 540px; margin: 0 auto; background: white; border-radius: 12px; padding: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
 h2 { margin-top: 0; color: #0066cc; text-align: center; font-size: 22px; border-bottom: 2px solid #e1f0ff; padding-bottom: 12px; }
-.status-bar { font-size: 13px; padding: 8px 12px; border-radius: 6px; margin-bottom: 16px; background: #f8f9fa; border: 1px solid #dee2e6; color: #333; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.status-bar.ok { background: #e8f5e9; border-color: #a5d6a7; color: #1b5e20; }
-.status-bar.warn { background: #fff3e0; border-color: #ffcc80; color: #e65100; }
-.file-pick-btn { background: #e65100; color: #fff; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; font-weight: bold; white-space: nowrap; }
 .form-group { margin-bottom: 16px; }
 label { display: block; font-weight: bold; margin-bottom: 6px; color: #333; }
-select, input[type="time"] { width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; background-color: #fff; }
+select, input { width: 100%; padding: 10px 12px; border: 1px solid #ccc; border-radius: 6px; font-size: 16px; background-color: #fff; }
 .date-selector { display: flex; border-radius: 6px; overflow: hidden; border: 1px solid #ccc; background: #fff; }
 .date-selector label { flex: 1; margin: 0; padding: 10px 2px; text-align: center; font-weight: normal; cursor: pointer; background: #f9f9f9; transition: background 0.2s; font-size: 13px; border-right: 1px solid #ddd; }
 .date-selector label:last-child { border-right: none; }
@@ -46,15 +42,7 @@ button:hover { background-color: #0052a3; }
 <body>
 
 <div class="card">
-  <h2>高雄捷運紅橘全線計算器 <span style="font-size:14px;color:#888;">v3.2</span></h2>
-
-  <div id="ticketStatusBar" class="status-bar">
-    <span id="ticketStatusText">⏳ 正在讀取 krtc-ticket.js...</span>
-    <label id="manualFileLabel" class="file-pick-btn" style="display:none;">
-      📂 選取 krtc-ticket.js
-      <input type="file" id="manualTicketFile" accept=".js,.json,.txt" style="display:none;">
-    </label>
-  </div>
+  <h2>高雄捷運紅橘全線計算器 <span style="font-size:14px;color:#888;">v3.1</span></h2>
 
   <div class="form-group">
     <label>日期類型：</label>
@@ -116,7 +104,6 @@ button:hover { background-color: #0052a3; }
 </div>
 
 <script src="krtc-data.js"></script>
-<script src="krtc-ticket.js"></script>
 <script src="krtc-engine.js"></script>
 </body>
 </html>
