@@ -5,46 +5,28 @@
   let stationRelFormosaDist = {};
   let fareTierRules = [];
 
-  function updateStatusBar(ok, text, showPicker) {
-    const bar = document.getElementById("ticketStatusBar");
-    const txt = document.getElementById("ticketStatusText");
-    const fileLabel = document.getElementById("manualFileLabel");
-    if (!bar || !txt) return;
-    bar.className = "status-bar " + (ok ? "ok" : "warn");
-    txt.innerText = text;
-    if (fileLabel) fileLabel.style.display = showPicker ? "inline-block" : "none";
-  }
+  // 若 krtc-ticket.js 僅提供到 R18，自動銜接北段 R19~RK1 英文與里程
+  const NORTH_EXTENSION = {
+    R19:  { en: "Nanzih Technology Industrial Park", deltaFromR18: 1.30 },
+    R20:  { en: "Houjing",                           deltaFromR18: 2.32 },
+    R21:  { en: "Metropolitan Park",                 deltaFromR18: 3.39 },
+    R22:  { en: "Cingpu",                            deltaFromR18: 5.08 },
+    R22A: { en: "Ciaotou Sugar Refinery",            deltaFromR18: 6.17 },
+    R23:  { en: "Ciaotou Station",                   deltaFromR18: 7.03 },
+    R24:  { en: "Kaohsiung Medical University Gangshan Hospital", deltaFromR18: 9.43 },
+    RK1:  { en: "Gangshan Station",                  deltaFromR18: 10.82 }
+  };
 
-  function detectGlobalTicketArray() {
-    if (Array.isArray(window.KRTC_TICKET) && window.KRTC_TICKET.length > 0) {
-      return window.KRTC_TICKET;
-    }
-    for (const key of Object.keys(window)) {
-      try {
-        const val = window[key];
-        if (Array.isArray(val) && val.length > 0 && val[0] && val[0].OriginStationID && val[0].Fares) {
-          return val;
-        }
-      } catch (e) {}
-    }
-    return null;
-  }
-
-  // 容錯解析：自動過濾開頭雜訊（如）並清除物件/陣列結尾多餘逗號
   function parseRelaxedJsonArray(rawText) {
-    const cleanedText = rawText.replace(/\/gi, "");
-    const start = cleanedText.indexOf("[");
-    const end = cleanedText.lastIndexOf("]");
-    if (start === -1 || end === -1 || end <= start) {
-      throw new Error("檔案內找不到有效的 [ ... ] 陣列結構");
-    }
-    let jsonStr = cleanedText.substring(start, end + 1);
+    const start = rawText.indexOf("[");
+    const end = rawText.lastIndexOf("]");
+    if (start === -1 || end === -1 || end <= start) return null;
+    let jsonStr = rawText.substring(start, end + 1);
     jsonStr = jsonStr.replace(/,\s*([}\]])/g, "$1");
     return JSON.parse(jsonStr);
   }
 
   function isStationOnOriginBranch(originId, targetId) {
-    if (typeof KRTC_DATA === "undefined") return false;
     const mRedIdx = 16;   // R10
     const mOrangeIdx = 3; // O5
     const rOrigIdx = KRTC_DATA.redLine.findIndex(s => s.id === originId);
@@ -63,16 +45,16 @@
     return false;
   }
 
-  function analyzeTicketSeedData(records) {
+  function analyzeTicketData(records) {
     const tierMap = new Map();
     const originGroups = {};
 
     records.forEach(rec => {
       if (!rec || typeof rec !== "object") return;
-      if (rec.OriginStationID && rec.OriginStationName?.En) {
+      if (rec.OriginStationID && rec.OriginStationName && rec.OriginStationName.En) {
         stationEnMap[rec.OriginStationID] = String(rec.OriginStationName.En).trim();
       }
-      if (rec.DestinationStationID && rec.DestinationStationName?.En) {
+      if (rec.DestinationStationID && rec.DestinationStationName && rec.DestinationStationName.En) {
         stationEnMap[rec.DestinationStationID] = String(rec.DestinationStationName.En).trim();
       }
 
@@ -122,8 +104,8 @@
           stationRelFormosaDist["O5"] = 0;
           stationRelFormosaDist["R10"] = 0;
         } else {
-          const isSameBranchAsOrigin = isStationOnOriginBranch(bestOrigin, stId);
-          if (isSameBranchAsOrigin) {
+          const isSameBranch = isStationOnOriginBranch(bestOrigin, stId);
+          if (isSameBranch) {
             stationRelFormosaDist[stId] = Number(Math.abs(distOriginToFormosa - distFromOrigin).toFixed(4));
           } else {
             stationRelFormosaDist[stId] = Number((distFromOrigin - distOriginToFormosa).toFixed(4));
@@ -131,42 +113,28 @@
         }
       }
     }
-  }
 
-  function applyTicketRecords(data) {
-    if (!Array.isArray(data) || data.length === 0) return false;
-    ticketRecords = data;
-    stationEnMap = {};
-    stationRelFormosaDist = {};
-    fareTierRules = [];
-    analyzeTicketSeedData(ticketRecords);
-
-    const enCount = Object.keys(stationEnMap).length;
-    updateStatusBar(true, `✅ 已成功讀取 krtc-ticket.js（共 ${ticketRecords.length} 筆，解析 ${enCount} 站中英文與距離）`, false);
-    return true;
+    const r18RelDist = stationRelFormosaDist["R18"] ?? 9.13;
+    for (const [stId, info] of Object.entries(NORTH_EXTENSION)) {
+      if (!stationEnMap[stId]) stationEnMap[stId] = info.en;
+      if (typeof stationRelFormosaDist[stId] !== "number") {
+        stationRelFormosaDist[stId] = Number((r18RelDist + info.deltaFromR18).toFixed(4));
+      }
+    }
   }
 
   async function loadTicketData() {
     try {
-      const globalData = detectGlobalTicketArray();
-      if (globalData && applyTicketRecords(globalData)) return;
-
-      const res = await fetch("./krtc-ticket.js?v=" + Date.now());
-      if (!res.ok) {
-        updateStatusBar(false, `❌ 找不到 krtc-ticket.js (HTTP ${res.status})，請確認檔名大小寫或手動選取`, true);
-        return;
-      }
+      const res = await fetch("./krtc-ticket.js");
+      if (!res.ok) return;
       const text = await res.text();
-      if (text.trim().startsWith("<")) {
-        updateStatusBar(false, "❌ 讀到 HTML 而非資料檔（krtc-ticket.js 路徑不存在），請手動選取", true);
-        return;
-      }
       const parsed = parseRelaxedJsonArray(text);
-      if (!applyTicketRecords(parsed)) {
-        updateStatusBar(false, "❌ krtc-ticket.js 內容為空陣列", true);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        ticketRecords = parsed;
+        analyzeTicketData(ticketRecords);
       }
     } catch (err) {
-      updateStatusBar(false, `⚠️ 讀取失敗（${err.message}），請點右側手動選取 krtc-ticket.js`, true);
+      console.error("讀取 krtc-ticket.js 失敗:", err);
     }
   }
 
@@ -277,15 +245,8 @@
   }
 
   function buildStationDropdowns() {
-    if (typeof KRTC_DATA === "undefined") {
-      updateStatusBar(false, "❌ 找不到 krtc-data.js（KRTC_DATA 未載入），請確認檔名大小寫！", false);
-      return;
-    }
     const startSelect = document.getElementById("startStation");
     const endSelect = document.getElementById("endStation");
-    const prevStart = startSelect.selectedIndex >= 0 ? startSelect.selectedIndex : 25;
-    const prevEnd = endSelect.selectedIndex >= 0 ? endSelect.selectedIndex : 16;
-
     startSelect.innerHTML = "";
     endSelect.innerHTML = "";
     allStations = [];
@@ -303,16 +264,11 @@
       endSelect.add(new Option(label, idx));
     });
 
-    startSelect.selectedIndex = prevStart;
-    endSelect.selectedIndex = prevEnd;
+    startSelect.selectedIndex = 25; // O1 哈瑪星
+    endSelect.selectedIndex = 16;   // R10 美麗島
   }
 
   function calculateRoute() {
-    if (ticketRecords.length === 0) {
-      alert("尚未載入 krtc-ticket.js 資料！");
-      return;
-    }
-
     const dayType = document.querySelector('input[name="dayType"]:checked').value;
     const timetables = KRTC_DATA.timetables[dayType] || KRTC_DATA.timetables.weekday;
 
@@ -453,58 +409,24 @@
     resultBox.style.display = "block";
   }
 
-  async function initApp() {
-    try {
-      await loadTicketData();
-      buildStationDropdowns();
+  window.addEventListener("DOMContentLoaded", async () => {
+    await loadTicketData();
+    buildStationDropdowns();
 
-      const fileInput = document.getElementById("manualTicketFile");
-      if (fileInput) {
-        fileInput.addEventListener("change", function(e) {
-          const file = e.target.files[0];
-          if (!file) return;
-          const reader = new FileReader();
-          reader.onload = function(evt) {
-            try {
-              const parsed = parseRelaxedJsonArray(evt.target.result);
-              if (applyTicketRecords(parsed)) {
-                buildStationDropdowns();
-                if (document.getElementById("result").style.display === "block") calculateRoute();
-              }
-            } catch (err) {
-              updateStatusBar(false, "❌ 檔案解析失敗：" + err.message, true);
-            }
-          };
-          reader.readAsText(file, "UTF-8");
-        });
-      }
+    const now = new Date();
+    document.getElementById("depTime").value =
+      String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
 
-      const now = new Date();
-      const depInput = document.getElementById("depTime");
-      if (depInput) {
-        depInput.value = String(now.getHours()).padStart(2, '0') + ":" + String(now.getMinutes()).padStart(2, '0');
-      }
+    document.getElementById("calcBtn").addEventListener("click", calculateRoute);
 
-      const calcBtn = document.getElementById("calcBtn");
-      if (calcBtn) calcBtn.addEventListener("click", calculateRoute);
-
-      const radioButtons = document.querySelectorAll('input[name="dayType"]');
-      const labels = document.querySelectorAll('.date-selector label');
-      radioButtons.forEach((radio, idx) => {
-        radio.addEventListener('change', function() {
-          labels.forEach(l => l.classList.remove('active'));
-          if (this.checked) labels[idx].classList.add('active');
-          if (document.getElementById("result").style.display === "block") calculateRoute();
-        });
+    const radioButtons = document.querySelectorAll('input[name="dayType"]');
+    const labels = document.querySelectorAll('.date-selector label');
+    radioButtons.forEach((radio, idx) => {
+      radio.addEventListener('change', function() {
+        labels.forEach(l => l.classList.remove('active'));
+        if (this.checked) labels[idx].classList.add('active');
+        if (document.getElementById("result").style.display === "block") calculateRoute();
       });
-    } catch (fatalErr) {
-      updateStatusBar(false, "❌ 初始化發生錯誤：" + fatalErr.message, true);
-    }
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initApp);
-  } else {
-    initApp();
-  }
+    });
+  });
 })();
