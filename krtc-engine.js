@@ -2,10 +2,10 @@
   let ticketRecords = [];
   let allStations = [];
   let stationEnMap = {};
-  let exactDistFromO1Map = {}; // 由 krtc-ticket.js 首站資料建立的精確距離表
-  let fareTierRules = [];      // 由 krtc-ticket.js 萃取的里程與各票種對照規則
+  let stationRelFormosaDist = {}; // 每一站相對於美麗島(O5/R10)的精確距離 (km)，完全由 krtc-ticket.js 算出
+  let fareTierRules = [];         // 由 krtc-ticket.js 萃取的票種對照規則
 
-  // ========== 1. 讀取並解析 krtc-ticket.js ==========
+  // ========== 1. 容錯讀取並解析 krtc-ticket.js ==========
   function detectGlobalTicketArray() {
     for (const key of Object.keys(window)) {
       try {
@@ -18,44 +18,52 @@
     return null;
   }
 
+  // 清除 JSON 物件或陣列結尾多餘逗號（例如 "En": "Hamasen", }）以確保 JSON.parse 100% 成功
+  function parseRelaxedJsonArray(rawText) {
+    const start = rawText.indexOf("[");
+    const end = rawText.lastIndexOf("]");
+    if (start === -1 || end === -1) return null;
+    let jsonStr = rawText.substring(start, end + 1);
+    jsonStr = jsonStr.replace(/,\s*([}\]])/g, "$1");
+    return JSON.parse(jsonStr);
+  }
+
   async function loadTicketData() {
     let data = detectGlobalTicketArray();
     if (!data) {
-      // 若 krtc-ticket.js 為純 JSON 陣列（無 var/const 宣告），透過 fetch 解析
       try {
         const res = await fetch("krtc-ticket.js");
         const text = await res.text();
-        const start = text.indexOf("[");
-        const end = text.lastIndexOf("]");
-        if (start !== -1 && end !== -1) {
-          data = JSON.parse(text.substring(start, end + 1));
-        }
+        data = parseRelaxedJsonArray(text);
       } catch (err) {
-        console.warn("無法讀取 krtc-ticket.js:", err);
+        console.error("讀取或解析 krtc-ticket.js 失敗：", err);
       }
     }
-    if (Array.isArray(data)) {
+    if (Array.isArray(data) && data.length > 0) {
       ticketRecords = data;
       analyzeTicketSeedData(ticketRecords);
     }
   }
 
-  // 從只有首站(O1)的 krtc-ticket.js 萃取中英文站名、精確距離與票價級距規則
+  // 從 krtc-ticket.js 萃取：1) 中英文站名 2) 各站對美麗島的精確距離 3) 票種價格級距
   function analyzeTicketSeedData(records) {
     const tierMap = new Map();
+    const originGroups = {}; // 依 OriginStationID 分組
 
     records.forEach(rec => {
       // 1) 擷取中英文站名
       if (rec.OriginStationID && rec.OriginStationName?.En) {
-        stationEnMap[rec.OriginStationID] = rec.OriginStationName.En;
+        stationEnMap[rec.OriginStationID] = rec.OriginStationName.En.trim();
       }
       if (rec.DestinationStationID && rec.DestinationStationName?.En) {
-        stationEnMap[rec.DestinationStationID] = rec.DestinationStationName.En;
+        stationEnMap[rec.DestinationStationID] = rec.DestinationStationName.En.trim();
       }
 
-      // 2) 若首站為 O1，記錄各站相對於 O1 的精確距離
-      if (rec.OriginStationID === "O1" && typeof rec.TravelDistance === "number") {
-        exactDistFromO1Map[rec.DestinationStationID] = rec.TravelDistance;
+      // 2) 分組儲存首站距離資料
+      if (rec.OriginStationID && rec.DestinationStationID && typeof rec.TravelDistance === "number") {
+        if (!originGroups[rec.OriginStationID]) originGroups[rec.OriginStationID] = {};
+        originGroups[rec.OriginStationID][rec.DestinationStationID] = rec.TravelDistance;
+        originGroups[rec.OriginStationID][rec.OriginStationID] = 0;
       }
 
       // 3) 解析 Fares 票種結構
@@ -75,33 +83,71 @@
       }
     });
 
-    // R10 與 O5 為同一座美麗島站
+    // R10 與 O5 同為美麗島站，同步英文名稱
     if (stationEnMap["O5"] && !stationEnMap["R10"]) stationEnMap["R10"] = stationEnMap["O5"];
     if (stationEnMap["R10"] && !stationEnMap["O5"]) stationEnMap["O5"] = stationEnMap["R10"];
 
     fareTierRules = Array.from(tierMap.values()).sort((a, b) => a.full - b.full);
+
+    // 4) 利用首站距離資料建立「每一站相對於美麗島(R10/O5)」的精確里程座標
+    // 找出資料最完整的首站（例如 O1 或 RK1）
+    let bestOrigin = null;
+    let maxCount = 0;
+    for (const [origId, destMap] of Object.entries(originGroups)) {
+      const count = Object.keys(destMap).length;
+      if (count > maxCount) {
+        maxCount = count;
+        bestOrigin = origId;
+      }
+    }
+
+    if (bestOrigin) {
+      const dMap = originGroups[bestOrigin];
+      const distOriginToFormosa = dMap["O5"] ?? dMap["R10"] ?? 0;
+
+      // 計算所有已知站點相對於美麗島的距離
+      for (const [stId, distFromOrigin] of Object.entries(dMap)) {
+        if (stId === "O5" || stId === "R10") {
+          stationRelFormosaDist["O5"] = 0;
+          stationRelFormosaDist["R10"] = 0;
+        } else {
+          // 判斷 stId 是否與 bestOrigin 在美麗島的同一側
+          const isSameBranchAsOrigin = isStationOnOriginBranch(bestOrigin, stId);
+          if (isSameBranchAsOrigin) {
+            stationRelFormosaDist[stId] = Math.abs(distOriginToFormosa - distFromOrigin);
+          } else {
+            stationRelFormosaDist[stId] = Number((distFromOrigin - distOriginToFormosa).toFixed(4));
+          }
+        }
+      }
+    }
   }
 
-  // ========== 2. 距離與票價自動推算引擎 ==========
-  // 取得任意站點相對於 O1 哈瑪星的累積距離（優先使用 krtc-ticket.js 首站資料）
-  function getDistFromO1(stObj) {
-    if (stObj.id === "O1") return 0;
-    if (typeof exactDistFromO1Map[stObj.id] === "number") {
-      return exactDistFromO1Map[stObj.id];
+  // 判斷某站是否位於首站(bestOrigin)與美麗島之間的同一分支路線上
+  function isStationOnOriginBranch(originId, targetId) {
+    const mRedIdx = 16;   // R10
+    const mOrangeIdx = 3; // O5
+    const rOrigIdx = KRTC_DATA.redLine.findIndex(s => s.id === originId);
+    const oOrigIdx = KRTC_DATA.orangeLine.findIndex(s => s.id === originId);
+    const rTargIdx = KRTC_DATA.redLine.findIndex(s => s.id === targetId);
+    const oTargIdx = KRTC_DATA.orangeLine.findIndex(s => s.id === targetId);
+
+    // 若首站在橘線（例如 O1, idx=0 < 3）
+    if (oOrigIdx !== -1 && oTargIdx !== -1) {
+      return (oOrigIdx < mOrangeIdx && oTargIdx < mOrangeIdx) ||
+             (oOrigIdx > mOrangeIdx && oTargIdx > mOrangeIdx);
     }
-    // 若 krtc-ticket.js 未涵蓋該站（例如 RK1），以美麗島轉乘推算
-    const o5Dist = exactDistFromO1Map["O5"] ?? 3.57;
-    if (stObj.line === "orange") {
-      return stObj.dist;
-    } else {
-      const r10Dist = KRTC_DATA.redLine[16].dist; // 19.69
-      return o5Dist + Math.abs(stObj.dist - r10Dist);
+    // 若首站在紅線（例如 RK1, idx=0 < 16）
+    if (rOrigIdx !== -1 && rTargIdx !== -1) {
+      return (rOrigIdx < mRedIdx && rTargIdx < mRedIdx) ||
+             (rOrigIdx > mRedIdx && rTargIdx > mRedIdx);
     }
+    return false;
   }
 
-  // 計算任意起訖站的精確距離 (km)
+  // ========== 2. 精確距離與全票種計算 ==========
   function calculateExactDistance(sObj, eObj) {
-    // 若 krtc-ticket.js 直接有該起訖組資料，直接使用
+    // 1) 若 krtc-ticket.js 內直接存在該起訖組合，直接回傳官方 TravelDistance
     const directRec = ticketRecords.find(
       r => (r.OriginStationID === sObj.id && r.DestinationStationID === eObj.id) ||
            (r.OriginStationID === eObj.id && r.DestinationStationID === sObj.id)
@@ -110,33 +156,29 @@
       return directRec.TravelDistance;
     }
 
-    // 否則透過首站距離表與路線拓撲自動推算
-    if (sObj.line === eObj.line) {
-      // 同線：兩站各自對 O1 的距離差（橘線直接相減；紅線皆經過 R10 亦為兩站對 R10 距離差）
-      if (sObj.line === "orange") {
-        return Math.abs(getDistFromO1(eObj) - getDistFromO1(sObj));
+    // 2) 由 krtc-ticket.js 推算出的各站對美麗島距離來計算
+    const dS = stationRelFormosaDist[sObj.id];
+    const dE = stationRelFormosaDist[eObj.id];
+
+    if (typeof dS === "number" && typeof dE === "number") {
+      if (sObj.line === eObj.line) {
+        const mIdx = sObj.line === "red" ? 16 : 3;
+        const sSide = sObj.lineIdx - mIdx;
+        const eSide = eObj.lineIdx - mIdx;
+        // 同在美麗島同一側 -> 距離相減；分處美麗島兩側 -> 距離相加
+        const dist = (sSide * eSide >= 0) ? Math.abs(dS - dE) : (dS + dE);
+        return Number(dist.toFixed(2));
       } else {
-        const o5Dist = exactDistFromO1Map["O5"] ?? 3.57;
-        // 紅線 R10 以北與以南分開判斷
-        const r10Idx = 16;
-        const sSign = sObj.lineIdx <= r10Idx ? -1 : 1;
-        const eSign = eObj.lineIdx <= r10Idx ? -1 : 1;
-        const sRelR10 = Math.abs(getDistFromO1(sObj) - o5Dist);
-        const eRelR10 = Math.abs(getDistFromO1(eObj) - o5Dist);
-        return sSign === eSign ? Math.abs(sRelR10 - eRelR10) : (sRelR10 + eRelR10);
+        // 跨線於美麗島轉乘 -> 兩段到美麗島的距離相加
+        return Number((dS + dE).toFixed(2));
       }
-    } else {
-      // 跨線（於美麗島轉乘）：兩站各自到美麗島的距離相加
-      const o5Dist = exactDistFromO1Map["O5"] ?? 3.57;
-      const dist1 = Math.abs(getDistFromO1(sObj) - o5Dist);
-      const dist2 = Math.abs(getDistFromO1(eObj) - o5Dist);
-      return dist1 + dist2;
     }
+
+    return 0;
   }
 
-  // 依據高雄捷運里程計費標準（5公里內20元，每2公里+5元，超過17公里每3公里+5元，上限60元）並套用 krtc-ticket.js 票種折扣
   function calculateAllFares(sObj, eObj, distanceKm) {
-    // 1. 若 krtc-ticket.js 直接有該組起訖紀錄，直接讀取
+    // 1) 若 krtc-ticket.js 直接有該組起訖紀錄，直接使用官方 Fares
     const directRec = ticketRecords.find(
       r => (r.OriginStationID === sObj.id && r.DestinationStationID === eObj.id) ||
            (r.OriginStationID === eObj.id && r.DestinationStationID === sObj.id)
@@ -155,7 +197,7 @@
       };
     }
 
-    // 2. 由距離推算全票基準（對齊高雄捷運官方距離費率表）
+    // 2) 依高捷里程費率階梯計算全票（5km內20元，5~17km每2km+5元，17~20km 55元，20km以上60元）
     let fullFare = 20;
     if (distanceKm <= 5.0) fullFare = 20;
     else if (distanceKm <= 7.0) fullFare = 25;
@@ -167,7 +209,7 @@
     else if (distanceKm <= 20.0) fullFare = 55;
     else fullFare = 60;
 
-    // 3. 套用從 krtc-ticket.js 學到的票種規則（單程/電子票證全票、半票/敬老/愛心、兒童票8折）
+    // 3) 套用從 krtc-ticket.js 學到的各票種金額規則
     const matchedRule = fareTierRules.find(r => r.full === fullFare);
     if (matchedRule) {
       return {
@@ -240,8 +282,8 @@
       endSelect.add(new Option(label, idx));
     });
 
-    startSelect.selectedIndex = 25; // 預設 O1 哈瑪星
-    endSelect.selectedIndex = 16;   // 預設 R10 美麗島
+    startSelect.selectedIndex = 25; // O1 哈瑪星
+    endSelect.selectedIndex = 16;   // R10 美麗島
   }
 
   function calculateRoute() {
@@ -273,12 +315,10 @@
     };
     const dayLabel = dayLabelMap[dayType] || '📅 平常日';
 
-    // 起訖中英文顯示
     const sLabel = sObj.enName ? `${sObj.name} (${sObj.enName})` : sObj.name;
     const eLabel = eObj.enName ? `${eObj.name} (${eObj.enName})` : eObj.name;
     document.getElementById("stationSummary").innerText = `${sLabel} ➔ ${eLabel}`;
 
-    // 精確距離與各票種自動計算
     const exactDist = calculateExactDistance(sObj, eObj);
     const fares = calculateAllFares(sObj, eObj, exactDist);
 
@@ -316,6 +356,7 @@
     else {
       const isStartRed = sObj.line === "red";
       const mRedIdx = 16, mOrangeIdx = 3;
+      const formosaObj = isStartRed ? allStations[mRedIdx] : allStations[25 + mOrangeIdx];
 
       const isSeg1Down = isStartRed ? (sObj.lineIdx < mRedIdx) : (sObj.lineIdx < mOrangeIdx);
       const seg1Key = isStartRed ? (isSeg1Down ? "red_down" : "red_up") : (isSeg1Down ? "orange_up" : "orange_down");
@@ -324,7 +365,7 @@
 
       const seg1Stops = Math.abs((isStartRed ? mRedIdx : mOrangeIdx) - sObj.lineIdx);
       const seg1Ride = Math.abs((isStartRed ? KRTC_DATA.redLine[mRedIdx].time : KRTC_DATA.orangeLine[mOrangeIdx].time) - sObj.time);
-      const seg1Dist = calculateExactDistance(sObj, isStartRed ? KRTC_DATA.redLine[mRedIdx] : KRTC_DATA.orangeLine[mOrangeIdx]);
+      const seg1Dist = calculateExactDistance(sObj, formosaObj);
 
       const seg1DepMin = findNextTrain(seg1Key, seg1StartOffset, userMins, timetables);
       if (seg1DepMin === null) {
@@ -340,7 +381,7 @@
 
       const seg2Stops = Math.abs(eObj.lineIdx - (isStartRed ? mOrangeIdx : mRedIdx));
       const seg2Ride = Math.abs(eObj.time - (isStartRed ? KRTC_DATA.orangeLine[mOrangeIdx].time : KRTC_DATA.redLine[mRedIdx].time));
-      const seg2Dist = calculateExactDistance(isStartRed ? KRTC_DATA.orangeLine[mOrangeIdx] : KRTC_DATA.redLine[mRedIdx], eObj);
+      const seg2Dist = calculateExactDistance(formosaObj, eObj);
 
       const seg2DepTrains = findNextTwoTrainsFromFormosa(formosaKey, minTransferTime, timetables);
       if (seg2DepTrains.length === 0) {
