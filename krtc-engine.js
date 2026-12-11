@@ -5,7 +5,6 @@
   let stationRelFormosaDist = {};
   let fareTierRules = [];
 
-  // 若 krtc-ticket.js 僅提供到 R18，自動銜接北段 R19~RK1 英文與里程
   const NORTH_EXTENSION = {
     R19:  { en: "Nanzih Technology Industrial Park", deltaFromR18: 1.30 },
     R20:  { en: "Houjing",                           deltaFromR18: 2.32 },
@@ -314,12 +313,20 @@
       const isRed = sObj.line === "red";
       const isDown = sObj.lineIdx < eObj.lineIdx;
       const lineKey = isRed ? (isDown ? "red_down" : "red_up") : (isDown ? "orange_up" : "orange_down");
-      const startOffset = isRed ? (isDown ? sObj.time : (50 - sObj.time)) : (isDown ? sObj.time : (24 - sObj.time));
-      const dirName = isRed ? (isDown ? "下行 (往小港)" : "上行 (往岡山車站)") : (isDown ? "上行 (往大寮)" : "下行 (往哈瑪星)");
 
-      const rideDuration = Math.abs(eObj.time - sObj.time);
+      // 直接讀取對應行車方向之真實累積分鐘數，不再用總時間減法反推
+      const startOffset = isRed
+        ? (isDown ? sObj.timeDown : sObj.timeUp)
+        : (isDown ? sObj.timeToDaliao : sObj.timeToHamasen);
+      const endOffset = isRed
+        ? (isDown ? eObj.timeDown : eObj.timeUp)
+        : (isDown ? eObj.timeToDaliao : eObj.timeToHamasen);
+
+      const dirName = isRed ? (isDown ? "下行 (往小港)" : "上行 (往岡山車站)") : (isDown ? "上行 (往大寮)" : "下行 (往哈瑪星)");
+      const rideDuration = endOffset - startOffset;
       const stopCount = Math.abs(eObj.lineIdx - sObj.lineIdx);
       const depMin = findNextTrain(lineKey, startOffset, userMins, timetables);
+
       if (depMin === null) {
         alert("您選擇的時間已過今日末班車！");
         return;
@@ -335,15 +342,23 @@
     } else {
       const isStartRed = sObj.line === "red";
       const mRedIdx = 16, mOrangeIdx = 3;
+      const formosaRed = KRTC_DATA.redLine[mRedIdx];
+      const formosaOrange = KRTC_DATA.orangeLine[mOrangeIdx];
       const formosaObj = isStartRed ? allStations[mRedIdx] : allStations[25 + mOrangeIdx];
 
       const isSeg1Down = isStartRed ? (sObj.lineIdx < mRedIdx) : (sObj.lineIdx < mOrangeIdx);
       const seg1Key = isStartRed ? (isSeg1Down ? "red_down" : "red_up") : (isSeg1Down ? "orange_up" : "orange_down");
-      const seg1StartOffset = isStartRed ? (isSeg1Down ? sObj.time : (50 - sObj.time)) : (isSeg1Down ? sObj.time : (24 - sObj.time));
-      const seg1DirName = isStartRed ? (isSeg1Down ? "下行 (往小港)" : "上行 (往岡山車站)") : (isSeg1Down ? "上行 (往大寮)" : "下行 (往哈瑪星)");
 
+      const seg1StartOffset = isStartRed
+        ? (isSeg1Down ? sObj.timeDown : sObj.timeUp)
+        : (isSeg1Down ? sObj.timeToDaliao : sObj.timeToHamasen);
+      const seg1FormosaOffset = isStartRed
+        ? (isSeg1Down ? formosaRed.timeDown : formosaRed.timeUp)
+        : (isSeg1Down ? formosaOrange.timeToDaliao : formosaOrange.timeToHamasen);
+
+      const seg1DirName = isStartRed ? (isSeg1Down ? "下行 (往小港)" : "上行 (往岡山車站)") : (isSeg1Down ? "上行 (往大寮)" : "下行 (往哈瑪星)");
       const seg1Stops = Math.abs((isStartRed ? mRedIdx : mOrangeIdx) - sObj.lineIdx);
-      const seg1Ride = Math.abs((isStartRed ? KRTC_DATA.redLine[mRedIdx].time : KRTC_DATA.orangeLine[mOrangeIdx].time) - sObj.time);
+      const seg1Ride = seg1FormosaOffset - seg1StartOffset;
       const seg1Dist = calculateExactDistance(sObj, formosaObj);
 
       const seg1DepMin = findNextTrain(seg1Key, seg1StartOffset, userMins, timetables);
@@ -358,8 +373,15 @@
       const formosaKey = !isStartRed ? (isSeg2Down ? "formosa_red_down" : "formosa_red_up") : (isSeg2Down ? "formosa_orange_up" : "formosa_orange_down");
       const seg2DirName = !isStartRed ? (isSeg2Down ? "下行 (往小港)" : "上行 (往岡山車站)") : (isSeg2Down ? "上行 (往大寮)" : "下行 (往哈瑪星)");
 
+      const seg2FormosaOffset = !isStartRed
+        ? (isSeg2Down ? formosaRed.timeDown : formosaRed.timeUp)
+        : (isSeg2Down ? formosaOrange.timeToDaliao : formosaOrange.timeToHamasen);
+      const seg2EndOffset = !isStartRed
+        ? (isSeg2Down ? eObj.timeDown : eObj.timeUp)
+        : (isSeg2Down ? eObj.timeToDaliao : eObj.timeToHamasen);
+
       const seg2Stops = Math.abs(eObj.lineIdx - (isStartRed ? mOrangeIdx : mRedIdx));
-      const seg2Ride = Math.abs(eObj.time - (isStartRed ? KRTC_DATA.orangeLine[mOrangeIdx].time : KRTC_DATA.redLine[mRedIdx].time));
+      const seg2Ride = seg2EndOffset - seg2FormosaOffset;
       const seg2Dist = calculateExactDistance(formosaObj, eObj);
 
       const seg2DepTrains = findNextTwoTrainsFromFormosa(formosaKey, minTransferTime, timetables);
