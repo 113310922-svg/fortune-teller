@@ -238,7 +238,7 @@
       : (isDown ? stObj.timeToDaliao : stObj.timeToHamasen);
   }
 
-  // 核心升級：自動尋找距離出發站最近的錨點站真實時刻表來推算
+  // 自動尋找距離出發站最近的錨點站真實時刻表來推算
   function findNextTrainByNearestAnchor(sObj, isRed, isDown, lineKey, dayType, targetDepMins, timetables) {
     const candidates = [];
     const targetOffset = getOffset(sObj, isRed, isDown);
@@ -468,13 +468,12 @@
   }
 
   window.addEventListener("DOMContentLoaded", async () => {
-    // 1. 先檢查 KRTC_DATA 是否成功載入
     if (typeof KRTC_DATA === "undefined") {
       alert("錯誤：找不到 krtc-data.js 資料，請檢查檔案名稱與語法是否完整！");
       return;
     }
 
-    // 2. 先建立中文站名下拉選單（不等票價檔 fetch 完成，確保選單一定有東西）
+    // 先建立中文站名下拉選單（不等票價檔 fetch 完成，確保選單一定有東西）
     buildStationDropdowns();
 
     const now = new Date();
@@ -493,7 +492,7 @@
       });
     });
 
-    // 3. 背景載入票價與英文站名，完成後自動更新下拉選單文字（保留原本選取的站點）
+    // 背景載入票價與英文站名，完成後更新下拉選單文字並保留選取狀態
     await loadTicketData();
     const sVal = document.getElementById("startStation").value;
     const eVal = document.getElementById("endStation").value;
@@ -502,4 +501,3 @@
     document.getElementById("endStation").value = eVal;
   });
 })();
-```[cite: 10]
