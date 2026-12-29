@@ -1,51 +1,52 @@
 const KRTC_DATA = (function() {
+  // 100% 依據「高捷時刻表(含停站時間).xlsx」核對之雙向累積分鐘（含停站時間）
   // timeDown: 往小港(下行)累積分鐘 (RK1=0 -> R10=33 -> R3=50)
-  // timeUp:   往岡山(上行)累積分鐘 (R3=0 -> R10=16 -> RK1=49)
+  // timeUp:   往岡山(上行)累積分鐘 (R3=0 -> R10=18 -> RK1=50)
   const redLine = [
-    { id: "RK1",  name: "RK1 岡山車站",     timeDown: 0,  timeUp: 49 },
-    { id: "R24",  name: "R24 岡山高醫",     timeDown: 2,  timeUp: 47 },
-    { id: "R23",  name: "R23 橋頭火車站",   timeDown: 5,  timeUp: 44 },
-    { id: "R22A", name: "R22A 橋頭糖廠",    timeDown: 7,  timeUp: 42 },
-    { id: "R22",  name: "R22 青埔",         timeDown: 8,  timeUp: 41 },
-    { id: "R21",  name: "R21 都會公園",     timeDown: 11, timeUp: 38 },
-    { id: "R20",  name: "R20 後勁",         timeDown: 13, timeUp: 36 },
-    { id: "R19",  name: "R19 楠梓科技園區", timeDown: 15, timeUp: 34 },
-    { id: "R18",  name: "R18 油廠國小",     timeDown: 17, timeUp: 32 },
-    { id: "R17",  name: "R17 世運",         timeDown: 18, timeUp: 31 },
-    { id: "R16",  name: "R16 左營",         timeDown: 21, timeUp: 28 },
-    { id: "R15",  name: "R15 生態園區",     timeDown: 23, timeUp: 26 },
-    { id: "R14",  name: "R14 巨蛋",         timeDown: 25, timeUp: 24 },
-    { id: "R13",  name: "R13 凹子底",       timeDown: 27, timeUp: 22 },
-    { id: "R12",  name: "R12 後驛",         timeDown: 29, timeUp: 20 },
-    { id: "R11",  name: "R11 高雄車站",     timeDown: 31, timeUp: 18 },
-    { id: "R10",  name: "R10 美麗島(紅線)", timeDown: 33, timeUp: 16 },
-    { id: "R9",   name: "R9 中央公園",      timeDown: 35, timeUp: 14 },
-    { id: "R8",   name: "R8 三多商圈",      timeDown: 37, timeUp: 12 },
-    { id: "R7",   name: "R7 獅甲",          timeDown: 39, timeUp: 10 },
-    { id: "R6",   name: "R6 凱旋",          timeDown: 41, timeUp: 8  },
-    { id: "R5",   name: "R5 前鎮高中",      timeDown: 43, timeUp: 6  },
-    { id: "R4A",  name: "R4A 草衙",         timeDown: 45, timeUp: 4  },
+    { id: "RK1",  name: "RK1 岡山車站",     timeDown: 0,  timeUp: 50 },
+    { id: "R24",  name: "R24 岡山高醫",     timeDown: 2,  timeUp: 48 },
+    { id: "R23",  name: "R23 橋頭火車站",   timeDown: 5,  timeUp: 45 },
+    { id: "R22A", name: "R22A 橋頭糖廠",    timeDown: 7,  timeUp: 43 },
+    { id: "R22",  name: "R22 青埔",         timeDown: 8,  timeUp: 42 },
+    { id: "R21",  name: "R21 都會公園",     timeDown: 11, timeUp: 39 },
+    { id: "R20",  name: "R20 後勁",         timeDown: 13, timeUp: 38 },
+    { id: "R19",  name: "R19 楠梓科技園區", timeDown: 15, timeUp: 36 },
+    { id: "R18",  name: "R18 油廠國小",     timeDown: 17, timeUp: 34 },
+    { id: "R17",  name: "R17 世運",         timeDown: 18, timeUp: 32 },
+    { id: "R16",  name: "R16 左營",         timeDown: 21, timeUp: 30 },
+    { id: "R15",  name: "R15 生態園區",     timeDown: 23, timeUp: 28 },
+    { id: "R14",  name: "R14 巨蛋",         timeDown: 25, timeUp: 26 },
+    { id: "R13",  name: "R13 凹子底",       timeDown: 27, timeUp: 24 },
+    { id: "R12",  name: "R12 後驛",         timeDown: 29, timeUp: 22 },
+    { id: "R11",  name: "R11 高雄車站",     timeDown: 31, timeUp: 20 },
+    { id: "R10",  name: "R10 美麗島(紅線)", timeDown: 33, timeUp: 18 },
+    { id: "R9",   name: "R9 中央公園",      timeDown: 35, timeUp: 16 },
+    { id: "R8",   name: "R8 三多商圈",      timeDown: 37, timeUp: 13 },
+    { id: "R7",   name: "R7 獅甲",          timeDown: 39, timeUp: 11 },
+    { id: "R6",   name: "R6 凱旋",          timeDown: 41, timeUp: 9  },
+    { id: "R5",   name: "R5 前鎮高中",      timeDown: 43, timeUp: 7  },
+    { id: "R4A",  name: "R4A 草衙",         timeDown: 45, timeUp: 5  },
     { id: "R4",   name: "R4 高雄國際機場",  timeDown: 48, timeUp: 2  },
     { id: "R3",   name: "R3 小港",          timeDown: 50, timeUp: 0  }
   ];
 
-  // timeToDaliao:  往大寮累積分鐘 (O1=0 -> O5=5 -> OT1=23)
-  // timeToHamasen: 往哈瑪星累積分鐘 (OT1=0 -> O5=16 -> O1=22)
+  // timeToDaliao:  往大寮累積分鐘 (O1=0 -> O5=6 -> OT1=24)
+  // timeToHamasen: 往哈瑪星累積分鐘 (OT1=0 -> O5=18 -> O1=24)
   const orangeLine = [
-    { id: "O1",  name: "O1 哈瑪星",       timeToDaliao: 0,  timeToHamasen: 22 },
-    { id: "O2",  name: "O2 鹽埕埔",       timeToDaliao: 2,  timeToHamasen: 20 },
-    { id: "O4",  name: "O4 前金",         timeToDaliao: 4,  timeToHamasen: 18 },
-    { id: "O5",  name: "O5 美麗島(橘線)", timeToDaliao: 5,  timeToHamasen: 16 },
-    { id: "O6",  name: "O6 信義國小",     timeToDaliao: 7,  timeToHamasen: 14 },
-    { id: "O7",  name: "O7 文化中心",     timeToDaliao: 8,  timeToHamasen: 13 },
-    { id: "O8",  name: "O8 五塊厝",       timeToDaliao: 10, timeToHamasen: 11 },
-    { id: "O9",  name: "O9 苓雅運動園區", timeToDaliao: 11, timeToHamasen: 10 },
-    { id: "O10", name: "O10 衛武營",      timeToDaliao: 13, timeToHamasen: 8  },
-    { id: "O11", name: "O11 鳳山西站",    timeToDaliao: 14, timeToHamasen: 7  },
-    { id: "O12", name: "O12 鳳山",        timeToDaliao: 16, timeToHamasen: 5  },
-    { id: "O13", name: "O13 大東",        timeToDaliao: 18, timeToHamasen: 4  },
-    { id: "O14", name: "O14 鳳山國中",    timeToDaliao: 19, timeToHamasen: 3  },
-    { id: "OT1", name: "OT1 大寮",        timeToDaliao: 23, timeToHamasen: 0  }
+    { id: "O1",  name: "O1 哈瑪星",       timeToDaliao: 0,  timeToHamasen: 24 },
+    { id: "O2",  name: "O2 鹽埕埔",       timeToDaliao: 2,  timeToHamasen: 22 },
+    { id: "O4",  name: "O4 前金",         timeToDaliao: 4,  timeToHamasen: 20 },
+    { id: "O5",  name: "O5 美麗島(橘線)", timeToDaliao: 6,  timeToHamasen: 18 },
+    { id: "O6",  name: "O6 信義國小",     timeToDaliao: 8,  timeToHamasen: 16 },
+    { id: "O7",  name: "O7 文化中心",     timeToDaliao: 9,  timeToHamasen: 15 },
+    { id: "O8",  name: "O8 五塊厝",       timeToDaliao: 11, timeToHamasen: 13 },
+    { id: "O9",  name: "O9 苓雅運動園區", timeToDaliao: 13, timeToHamasen: 12 },
+    { id: "O10", name: "O10 衛武營",      timeToDaliao: 14, timeToHamasen: 10 },
+    { id: "O11", name: "O11 鳳山西站",    timeToDaliao: 16, timeToHamasen: 9  },
+    { id: "O12", name: "O12 鳳山",        timeToDaliao: 17, timeToHamasen: 7  },
+    { id: "O13", name: "O13 大東",        timeToDaliao: 19, timeToHamasen: 5  },
+    { id: "O14", name: "O14 鳳山國中",    timeToDaliao: 21, timeToHamasen: 4  },
+    { id: "OT1", name: "OT1 大寮",        timeToDaliao: 24, timeToHamasen: 0  }
   ];
 
   function parseMinuteStr(str) {
@@ -120,3 +121,4 @@ const KRTC_DATA = (function() {
     timetables: { weekday, holiday, saturday, sunday }
   };
 })();
+```[cite: 8]
