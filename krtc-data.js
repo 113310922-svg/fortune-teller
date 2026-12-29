@@ -1,5 +1,5 @@
 const KRTC_DATA = (function() {
-  // 100% 依據「高捷時刻表(含停站時間).xlsx」核對之雙向累積分鐘（含停站時間）
+  // 依據「高捷時刻表(含停站時間).xlsx」核對之雙向累積分鐘（含停站時間）
   // timeDown: 往小港(下行)累積分鐘 (RK1=0 -> R10=33 -> R3=50)
   // timeUp:   往岡山(上行)累積分鐘 (R3=0 -> R10=18 -> RK1=50)
   const redLine = [
@@ -121,4 +121,3 @@ const KRTC_DATA = (function() {
     timetables: { weekday, holiday, saturday, sunday }
   };
 })();
-```[cite: 8]
