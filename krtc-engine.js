@@ -17,7 +17,6 @@
   };
 
   // 由「捷運部分站點時刻.xlsx」擷取之關鍵錨點站真實時刻表（R6、R9、R16）
-  // 特別納入 R9 中央公園，修正原本該站推算誤差
   const EXTRA_ANCHORS = {
     weekday: {
       red_up: {
@@ -233,19 +232,18 @@
     return String(h).padStart(2, '0') + ":" + String(m).padStart(2, '0');
   }
 
-  // 取得該方向各站點相對於起站的累積時間
   function getOffset(stObj, isRed, isDown) {
     return isRed
       ? (isDown ? stObj.timeDown : stObj.timeUp)
       : (isDown ? stObj.timeToDaliao : stObj.timeToHamasen);
   }
 
-  // 優先尋找距離 sObj 最近的錨點站真實時刻表來推算發車時間
+  // 核心升級：自動尋找距離出發站最近的錨點站真實時刻表來推算
   function findNextTrainByNearestAnchor(sObj, isRed, isDown, lineKey, dayType, targetDepMins, timetables) {
     const candidates = [];
     const targetOffset = getOffset(sObj, isRed, isDown);
 
-    // 1. 原本 krtc-data.js 內的端點與美麗島錨點（原封不動）
+    // 1. 原本 krtc-data.js 內的端點與美麗島錨點
     if (isRed) {
       candidates.push({ id: isDown ? "RK1" : "R3", offset: 0, list: timetables[lineKey] || [] });
       candidates.push({ id: "R10", offset: getOffset(KRTC_DATA.redLine[16], true, isDown), list: timetables[isDown ? "formosa_red_down" : "formosa_red_up"] || [] });
@@ -254,7 +252,7 @@
       candidates.push({ id: "O5", offset: getOffset(KRTC_DATA.orangeLine[3], false, isDown), list: timetables[isDown ? "formosa_orange_up" : "formosa_orange_down"] || [] });
     }
 
-    // 2. 加入額外匯入的高精度錨點站（R6 凱旋、R9 中央公園、R16 左營）
+    // 2. 額外匯入的高精度錨點站（R6 凱旋、R9 中央公園、R16 左營）
     const extraGroup = EXTRA_ANCHORS[dayType] && EXTRA_ANCHORS[dayType][lineKey];
     if (extraGroup) {
       const lineArr = isRed ? KRTC_DATA.redLine : KRTC_DATA.orangeLine;
