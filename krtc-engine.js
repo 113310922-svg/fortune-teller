@@ -468,7 +468,13 @@
   }
 
   window.addEventListener("DOMContentLoaded", async () => {
-    await loadTicketData();
+    // 1. 先檢查 KRTC_DATA 是否成功載入
+    if (typeof KRTC_DATA === "undefined") {
+      alert("錯誤：找不到 krtc-data.js 資料，請檢查檔案名稱與語法是否完整！");
+      return;
+    }
+
+    // 2. 先建立中文站名下拉選單（不等票價檔 fetch 完成，確保選單一定有東西）
     buildStationDropdowns();
 
     const now = new Date();
@@ -486,5 +492,14 @@
         if (document.getElementById("result").style.display === "block") calculateRoute();
       });
     });
+
+    // 3. 背景載入票價與英文站名，完成後自動更新下拉選單文字（保留原本選取的站點）
+    await loadTicketData();
+    const sVal = document.getElementById("startStation").value;
+    const eVal = document.getElementById("endStation").value;
+    buildStationDropdowns();
+    document.getElementById("startStation").value = sVal;
+    document.getElementById("endStation").value = eVal;
   });
 })();
+```[cite: 10]
