@@ -382,7 +382,11 @@
       return;
     }
 
-    const userMins = parseMinutes(depTimeStr);
+    let userMins = parseMinutes(depTimeStr);
+    // 凌晨 00:00～02:59 視為跨日營運時段（24:00～26:59），以正確銜接末班車
+    if (userMins < 3 * 60) {
+      userMins += 24 * 60;
+    }
     const resultBox = document.getElementById("result");
     const transferDetail = document.getElementById("transferDetail");
 
